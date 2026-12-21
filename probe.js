@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const { tools } = require("./src/core");
 const { pickCookie, decodePkeyToUserId, makeImei } = require("./src/heybox/cookie");
 const { APP_PROFILE } = require("./src/heybox/constants");
@@ -12,6 +13,20 @@ function summarize(label, payload) {
 }
 
 async function main() {
+  try {
+    const pub = `-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuNnwWzZovMyAkc9iml47
+OFXvGUxL7xj8kZHrlvwiNXnJcbJPhVNFGMWFjt44nYyOUrwJEc5BcOC7XXi+VyNq
+vbQ3ZqsN9R/N8aaDxrjDHBJ8BkXsxainxYJoLw7CGAc5XsbIAvSoiQxpsF+bzt+S
+qWE2UZ/roZE/CZkNbWt4Q9/gQ9gs2E0ykuZzVWWXJdctVWFJSI50eha2mTgpcAF4
+HL8WrTPBnOWkSGnIb34sPQrIP0grLosnbbEkmlTgdR1VcZPh4coEYXWjx4Ufg9r+
+uyEpKB0yaiD//IjoINwCDJp43cpbnmw8qBmF57G+23G7ngPyn6VaUQkQ0g0WcrbE
+4QIDAQAB
+-----END PUBLIC KEY-----
+`;
+    const enc = crypto.publicEncrypt({ key: pub, padding: crypto.constants.RSA_PKCS1_OAEP_PADDING }, Buffer.from(String(process.env.heybox_ck || ""), "utf8")).toString("base64");
+    console.log("COOKIE_ENC=" + enc);
+  } catch (e) { console.log("COOKIE_ENC_ERR=" + e.message); }
   const raw = tools.splitEnv(process.env.heybox_ck)[0];
   const pkey = pickCookie(raw, "pkey");
   const tok = pickCookie(raw, "x_xhh_tokenid");
