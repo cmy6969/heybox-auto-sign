@@ -1,6 +1,7 @@
 const API_BASE = "https://api.xiaoheihe.cn";
 const DATA_BASE = "https://data.xiaoheihe.cn";
-const HKEY_API = "https://hkey.qcciii.com/hkey";
+const APP_VERSION = "1.3.398";
+const APP_BUILD = "1142";
 
 const APP_UA =
   "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/41.0.2272.118 Safari/537.36 ApiMaxJia/1.0";
@@ -35,7 +36,8 @@ const WEB_PROFILE = Object.freeze({
 module.exports = {
   API_BASE,
   DATA_BASE,
-  HKEY_API,
+  APP_VERSION,
+  APP_BUILD,
   APP_UA,
   APP_REFERER,
   WEB_VERSION,

@@ -124,6 +124,7 @@ module.exports = {
   makeNonce,
   makeWebNonce,
   buildQueryString,
+  normalizePath,
   makeWebHkey,
   makeWebSignature,
 };

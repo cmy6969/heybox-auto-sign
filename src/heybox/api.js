@@ -1,11 +1,12 @@
 const { HttpClient, tools } = require("../core");
 const {
   API_BASE,
+  APP_BUILD,
   APP_PROFILE,
   APP_REFERER,
   APP_UA,
+  APP_VERSION,
   DATA_BASE,
-  HKEY_API,
   WEB_PROFILE,
   WEB_UA,
   WEB_VERSION,
@@ -13,9 +14,11 @@ const {
 } = require("./constants");
 const {
   buildQueryString,
-  makeNonce,
   makeWebSignature,
+  normalizePath,
 } = require("./signature");
+const { signAppRequest } = require("./native-sign");
+const { encryptAppReport } = require("./report");
 
 class HeyboxAppClient extends HttpClient {
   constructor(account, options = {}) {
@@ -34,32 +37,26 @@ class HeyboxAppClient extends HttpClient {
     };
   }
 
-  async requestHkey(path, timeSec = Math.floor(Date.now() / 1000)) {
-    const query = buildQueryString({
-      mode: "request",
-      path,
-      time: String(timeSec),
+  // 本地生成 APP 请求签名（APP 1.3.398 / build 1142 / shader 14），不再依赖外部 hkey 服务。
+  requestHkey(path, timeSec = Math.floor(Date.now() / 1000)) {
+    const version = this.runtime.version || APP_VERSION;
+    const build = this.runtime.build || APP_BUILD;
+    const signature = signAppRequest({
+      path: normalizePath(path),
+      timeSec,
       imei: this.account.imei,
-      heybox_id: this.account.heyboxId,
-      os_version: APP_PROFILE.os_version,
+      heyboxId: this.account.heyboxId,
+      osVersion: APP_PROFILE.os_version,
+      version,
     });
-    const response = await this.get({
-      url: `${HKEY_API}?${query}`,
-      headers: { "User-Agent": APP_UA, Accept: "application/json" },
-    });
-    const data = response.result;
-    const status = tools.toText(data?.status);
-    if (status && status !== OK_STATE) {
-      throw new Error(`hkey接口失败 status=${status} msg=${tools.toText(data?.msg) || "无"}`);
-    }
-    const result = data?.result && typeof data.result === "object" ? data.result : data;
-    const hkey = tools.toText(result?.hkey);
-    const version = tools.toText(result?.version);
-    const build = tools.toText(result?.build);
-    if (!hkey) throw new Error("hkey接口未返回hkey");
-    if (!version) throw new Error("hkey接口未返回version");
-    if (!/^\d+$/.test(build)) throw new Error("hkey接口未返回有效build");
-    return { hkey, version, build, time: String(timeSec) };
+    return {
+      hkey: signature.hkey,
+      _rnd: signature._rnd,
+      nonce: signature.nonce,
+      version,
+      build,
+      time: String(timeSec),
+    };
   }
 
   buildSignedQuery(path, hkeyResult, extraQuery = {}) {
@@ -69,8 +66,9 @@ class HeyboxAppClient extends HttpClient {
       heybox_id: this.account.heyboxId,
       imei: this.account.imei,
       device_info: this.account.deviceInfo,
-      nonce: makeNonce(),
+      nonce: hkeyResult.nonce,
       hkey: hkeyResult.hkey,
+      _rnd: hkeyResult._rnd,
       os_type: APP_PROFILE.os_type,
       x_os_type: APP_PROFILE.x_os_type,
       x_client_type: APP_PROFILE.x_client_type,
@@ -88,7 +86,7 @@ class HeyboxAppClient extends HttpClient {
 
   async getJson(path, extraQuery = {}, options = {}) {
     const timeSec = Math.floor(Date.now() / 1000);
-    const hk = await this.requestHkey(path, timeSec);
+    const hk = this.requestHkey(path, timeSec);
     const query = buildQueryString(this.buildSignedQuery(path, hk, extraQuery));
     const response = await this.get({
       url: `${options.baseUrl || API_BASE}${path}?${query}`,
@@ -101,7 +99,7 @@ class HeyboxAppClient extends HttpClient {
 
   async postJson(path, extraQuery = {}, bodyData = undefined, options = {}) {
     const timeSec = Math.floor(Date.now() / 1000);
-    const hk = await this.requestHkey(path, timeSec);
+    const hk = this.requestHkey(path, timeSec);
     const query = buildQueryString(this.buildSignedQuery(path, hk, extraQuery));
     const body = bodyData ? buildQueryString(bodyData) : undefined;
     const response = await this.post({
@@ -119,28 +117,9 @@ class HeyboxAppClient extends HttpClient {
 
   async postEncryptedForm(path, textPayload, extraQuery = {}, options = {}) {
     const timeSec = String(Math.floor(Date.now() / 1000));
-    const hkeyResponse = await this.post({
-      url: HKEY_API,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mode: "report",
-        path,
-        text: textPayload,
-        time: timeSec,
-        imei: this.account.imei,
-        heybox_id: this.account.heyboxId,
-        os_version: APP_PROFILE.os_version,
-      }),
-    });
-    const rp = hkeyResponse.result?.result || {};
-    if (rp.version) this.runtime.version = rp.version;
-    if (rp.build) this.runtime.build = rp.build;
-    const query = buildQueryString(this.buildSignedQuery(path, {
-      hkey: rp.hkey,
-      version: this.runtime.version,
-      build: this.runtime.build,
-      time: rp.time,
-    }, { time_: rp.time, ...extraQuery }));
+    const rp = encryptAppReport(textPayload, timeSec);
+    const hk = this.requestHkey(path, Number(timeSec));
+    const query = buildQueryString(this.buildSignedQuery(path, hk, { time_: timeSec, ...extraQuery }));
     const body = buildQueryString({ data: rp.data, key: rp.key, sid: rp.sid });
     const response = await this.post({
       url: `${options.baseUrl || DATA_BASE}${path}?${query}`,

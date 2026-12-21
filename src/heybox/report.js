@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const { gzipSync } = require("zlib");
 const { DATA_BASE, OK_STATE } = require("./constants");
 const { tools } = require("../core");
 
@@ -131,6 +132,25 @@ async function sendWebShareEvent(webClient, action = "visit", source = "/store/r
   return resp;
 }
 
+function androidBase64(buffer) {
+  return `${buffer.toString("base64").match(/.{1,76}/g).join("\n")}\n`;
+}
+
+function encryptAppReport(textPayload, timeSec = String(Math.floor(Date.now() / 1000))) {
+  const aesKey = crypto.randomBytes(8).toString("hex");
+  const cipher = crypto.createCipheriv("aes-128-cbc", Buffer.from(aesKey), Buffer.from(WEB_REPORT_IV));
+  const payload = gzipSync(Buffer.from(String(textPayload), "utf8"));
+  const data = androidBase64(Buffer.concat([cipher.update(payload), cipher.final()]));
+  const key = androidBase64(
+    crypto.publicEncrypt(
+      { key: WEB_REPORT_PUBLIC_KEY, padding: crypto.constants.RSA_PKCS1_PADDING },
+      Buffer.from(aesKey),
+    ),
+  );
+  const md5 = (value) => crypto.createHash("md5").update(value).digest("hex");
+  return { data, key, sid: md5(key + timeSec) + md5(data), time: String(timeSec) };
+}
+
 module.exports = {
   PATH_DATA_REPORT,
   PATH_DATA_REPORT_WEB,
@@ -139,6 +159,7 @@ module.exports = {
   SHARE_EVENT_PLATFORM,
   buildShareEventReport,
   encryptWebReport,
+  encryptAppReport,
   postWebEncryptedReport,
   isOkPayload,
   sendShareEvents,
